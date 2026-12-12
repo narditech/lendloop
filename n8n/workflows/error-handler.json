@@ -1,0 +1,65 @@
+{
+  "name": "LendLoop \u2014 Error handler",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Error handler\nAssign this workflow as the Error workflow on the other two.\nIt logs the workflow name, execution id, last node, and error message.\nIt does not log headers or bodies, so signatures and names stay out of this trail.",
+        "width": 420,
+        "height": 200
+      },
+      "id": "c1b2c3d4-0003-4000-8000-000000000001",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        80,
+        40
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c1b2c3d4-0003-4000-8000-000000000002",
+      "name": "On error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const execution = $json.execution || {};\nconst failure = execution.error || {};\nconsole.error(\n  JSON.stringify({\n    msg: \"lendloop.workflow_failed\",\n    workflow: $json.workflow && $json.workflow.name,\n    executionId: execution.id,\n    lastNode: execution.lastNodeExecuted,\n    message: failure.message,\n  }),\n);\nreturn [{ json: { logged: true } }];\n"
+      },
+      "id": "c1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Log failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        280
+      ]
+    }
+  ],
+  "connections": {
+    "On error": {
+      "main": [
+        [
+          {
+            "node": "Log failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

@@ -1,0 +1,30 @@
+services:
+  n8n:
+    image: n8nio/n8n:1.123.106
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    env_file:
+      - path: .env.local
+        required: false
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      GENERIC_TIMEZONE: UTC
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      # Code nodes verify HMAC with Node's crypto and read the secret from the
+      # environment. n8n 2.x moves Code nodes into task runners that block both
+      # by default, so this compose file stays on the 1.123 line and opts out.
+      N8N_RUNNERS_ENABLED: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      # LENDLOOP_HMAC_SECRET, CONVEX_SITE_URL, and N8N_ENCRYPTION_KEY come from
+      # .env.local via env_file. They are not repeated here, because an empty
+      # interpolation would override the file and wipe the secret.
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

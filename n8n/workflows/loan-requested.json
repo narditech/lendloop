@@ -1,0 +1,191 @@
+{
+  "name": "LendLoop \u2014 Loan requested",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## LendLoop loan requested\n1. Import, then open Settings and set Error workflow to **LendLoop \u2014 Error handler**.\n2. Activate the workflow and copy the production webhook URL.\n3. `npx convex env set N8N_LOAN_REQUESTED_WEBHOOK_URL <that url>`.\nConvex cloud cannot reach http://localhost. Use a tunnel or a hosted n8n.\nThe log step is the notification. It does not send email.\nDo not paste the HMAC secret into this workflow.",
+        "width": 420,
+        "height": 280
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-requested",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000002",
+      "name": "Loan requested",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        380,
+        260
+      ],
+      "webhookId": "c0ffee00-0001-4000-8000-000000000002"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nfunction sortValue(value) {\n  if (Array.isArray(value)) return value.map(sortValue);\n  if (value && typeof value === \"object\") {\n    const sorted = {};\n    for (const key of Object.keys(value).sort()) {\n      if (value[key] !== undefined) sorted[key] = sortValue(value[key]);\n    }\n    return sorted;\n  }\n  return value;\n}\n\nfunction canonicalJson(value) {\n  return JSON.stringify(sortValue(value));\n}\n\nfunction timingSafeEqual(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nfunction signBody(secret, timestamp, body) {\n  return crypto.createHmac(\"sha256\", secret).update(`${timestamp}.${body}`).digest(\"hex\");\n}\n\nfunction headerValue(headers, name) {\n  if (!headers) return \"\";\n  const target = name.toLowerCase();\n  for (const [key, value] of Object.entries(headers)) {\n    if (key.toLowerCase() === target) return Array.isArray(value) ? String(value[0]) : String(value);\n  }\n  return \"\";\n}\n\nconst MAX_SKEW_MS = 5 * 60 * 1000;\n\nconst secret = $env.LENDLOOP_HMAC_SECRET;\nif (!secret) {\n  throw new Error(\"LENDLOOP_HMAC_SECRET is not set on the n8n container\");\n}\n\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst timestamp = headerValue(headers, \"x-lendloop-timestamp\");\nconst signature = headerValue(headers, \"x-lendloop-signature\").trim().toLowerCase();\n\nlet raw;\ntry {\n  raw = await this.helpers.getBinaryDataBuffer(0, \"data\");\n} catch (error) {\n  return [{ json: { valid: false, reason: \"missing_raw_body\" } }];\n}\n\nif (!/^\\d{10}$/.test(timestamp)) {\n  return [{ json: { valid: false, reason: \"invalid_timestamp\" } }];\n}\nif (Math.abs(Date.now() - Number(timestamp) * 1000) > MAX_SKEW_MS) {\n  return [{ json: { valid: false, reason: \"stale_timestamp\" } }];\n}\n\nconst expected = crypto.createHmac(\"sha256\", secret).update(`${timestamp}.`).update(raw).digest(\"hex\");\nif (!/^[0-9a-f]{64}$/.test(signature) || !timingSafeEqual(expected, signature)) {\n  return [{ json: { valid: false, reason: \"bad_signature\" } }];\n}\n\nlet payload;\ntry {\n  payload = JSON.parse(raw.toString(\"utf8\"));\n} catch (error) {\n  return [{ json: { valid: false, reason: \"invalid_json\" } }];\n}\nif (!payload || payload.event !== \"loan.requested\") {\n  return [{ json: { valid: false, reason: \"unexpected_event\" } }];\n}\n\nreturn [{ json: { valid: true, payload } }];\n"
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000003",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "valid-flag",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000004",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $json.payload;\nconst data = $getWorkflowStaticData(\"global\");\ndata.seen = data.seen || {};\nconst key = `${payload.loanId}:requested`;\nif (data.seen[key]) {\n  console.log(JSON.stringify({ msg: \"lendloop.loan_requested.duplicate\", loanId: payload.loanId }));\n  return [{ json: { ok: true, duplicate: true } }];\n}\ndata.seen[key] = Date.now();\nconsole.log(\n  JSON.stringify({\n    msg: \"lendloop.loan_requested\",\n    loanId: payload.loanId,\n    toolName: payload.toolName,\n    ownerFirstName: payload.ownerFirstName,\n    borrowerFirstName: payload.borrowerFirstName,\n    startDate: payload.startDate,\n    endDate: payload.endDate,\n  }),\n);\nreturn [{ json: { ok: true, duplicate: false, loanId: payload.loanId } }];\n"
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000005",
+      "name": "Log notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000006",
+      "name": "Accept",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1400,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.reason }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000007",
+      "name": "Reject",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1160,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "Loan requested": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Log notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log notification": {
+      "main": [
+        [
+          {
+            "node": "Accept",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
