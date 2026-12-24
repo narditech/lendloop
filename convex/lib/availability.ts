@@ -10,11 +10,10 @@ export async function refreshToolAvailability(ctx: MutationCtx, toolId: Id<"tool
     .query("loans")
     .withIndex("by_tool", (q) => q.eq("toolId", toolId))
     .collect();
-  const outToday = loans.some((loan) => {
-    if (loan.status === "overdue") return true;
-    if (loan.status !== "approved") return false;
-    return loan.startDate <= today && today <= loan.endDate;
-  });
+  // An approved loan past its end date is still out: only the owner's "returned" brings the tool back.
+  const outToday = loans.some(
+    (loan) => loan.status === "overdue" || (loan.status === "approved" && loan.startDate <= today),
+  );
   const next = outToday ? "lent" : "available";
   if (tool.status !== next) await ctx.db.patch(toolId, { status: next });
 }
