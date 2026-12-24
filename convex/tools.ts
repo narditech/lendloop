@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { refreshToolAvailability } from "./lib/availability";
 import { actorFrom, requireUser } from "./lib/session";
 import {
   assertAllowed,
@@ -201,5 +202,19 @@ export const remove = mutation({
     if (active) throw new Error("ACTIVE_LOAN");
     await ctx.db.patch(tool._id, { status: "removed" });
     return tool._id;
+  },
+});
+
+/** `status` is stored, so a loan approved ahead of time needs this to flip the tool on its first day. */
+export const refreshAvailability = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const approved = await ctx.db
+      .query("loans")
+      .withIndex("by_status", (q) => q.eq("status", "approved"))
+      .collect();
+    const toolIds = new Set(approved.map((loan) => loan.toolId));
+    for (const toolId of toolIds) await refreshToolAvailability(ctx, toolId);
+    return toolIds.size;
   },
 });

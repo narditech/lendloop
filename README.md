@@ -81,7 +81,7 @@ Dates are `YYYY-MM-DD` strings compared in UTC. A loan is overdue when its end d
 | `loans` | `toolId`, `borrowerId`, `ownerId`, `startDate`, `endDate`, `status` (`requested`, `approved`, `declined`, `returned`, `overdue`), `reminderSentAt` | `by_tool`, `by_borrower`, `by_owner`, `by_status`, `by_owner_and_status`, `by_borrower_and_status` |
 | `loanEvents` | `loanId`, `type` (`requested`, `approved`, `declined`, `returned`, `reminder_sent`, `overdue`), `actorId`, `at`, `meta`, `idempotencyKey` | `by_loan`, `by_idempotencyKey` |
 
-`lent` means the tool is out today: an overdue loan, or an approved loan whose range includes today. A future booking does not hide the tool from the available list. The overlap check still rejects a second approved loan on the same days.
+`lent` means the tool is out today: an overdue loan, or an approved loan that has started and is not marked returned. The status is stored, so a daily Convex cron (`convex/crons.ts`, 00:01 UTC) flips a tool on the first day of a loan approved ahead of time. A future booking does not hide the tool from the available list. The overlap check still rejects a second approved loan on the same days.
 
 Email is not a column. Clerk has it. Convex does not.
 

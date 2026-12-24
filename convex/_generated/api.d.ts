@@ -9,6 +9,7 @@
  */
 
 import type { ApiFromModules, FilterApi, FunctionReference } from "convex/server";
+import type * as crons from "../crons.js";
 import type * as loans from "../loans.js";
 import type * as notifications from "../notifications.js";
 import type * as overdue from "../overdue.js";
@@ -17,6 +18,7 @@ import type * as tools from "../tools.js";
 import type * as users from "../users.js";
 
 declare const fullApi: ApiFromModules<{
+  crons: typeof crons;
   loans: typeof loans;
   notifications: typeof notifications;
   overdue: typeof overdue;

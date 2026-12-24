@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { afterEach, describe, expect, it } from "vitest";
-import { api } from "../convex/_generated/api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { canonicalJson, signPayload } from "../convex/lib/hmac";
 import { utcToday } from "../convex/lib/dates";
@@ -38,6 +38,7 @@ async function signedPost(body: unknown) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   if (originalAdminIds === undefined) delete process.env.LENDLOOP_ADMIN_CLERK_IDS;
   else process.env.LENDLOOP_ADMIN_CLERK_IDS = originalAdminIds;
   if (originalSecret === undefined) delete process.env.LENDLOOP_HMAC_SECRET;
@@ -128,6 +129,35 @@ describe("Convex authorization", () => {
     const returned = await maya.query(api.loans.get, { loanId: first });
     expect(returned.status).toBe("returned");
     expect(returned.events.map((event) => event.type)).toEqual(["requested", "approved", "returned"]);
+  });
+
+  it("shows a tool as lent once a loan approved ahead of time starts, until it is returned", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
+    const t = testBackend();
+    const maya = t.withIdentity({ subject: "clerk_maya", name: "Maya Chen", givenName: "Maya" });
+    const owen = t.withIdentity({ subject: "clerk_owen", name: "Owen Brooks", givenName: "Owen" });
+    await maya.mutation(api.users.ensureCurrentUser, {});
+    await owen.mutation(api.users.ensureCurrentUser, {});
+    const toolId = await maya.mutation(api.tools.create, {
+      name: "Ladder",
+      category: "Ladders",
+      condition: "good",
+      description: "Six steps.",
+    });
+    const loanId = await owen.mutation(api.loans.request, { toolId, startDate: "2026-06-03", endDate: "2026-06-04" });
+    await maya.mutation(api.loans.decide, { loanId, decision: "approved" });
+    const listed = async () => (await t.query(api.tools.listPublic, {})).length;
+    expect(await listed()).toBe(1);
+
+    for (const day of ["2026-06-03", "2026-06-04", "2026-06-05"]) {
+      vi.setSystemTime(new Date(`${day}T00:01:00Z`));
+      await t.mutation(internal.tools.refreshAvailability, {});
+      expect(await listed()).toBe(0);
+    }
+
+    await maya.mutation(api.loans.markReturned, { loanId });
+    expect(await listed()).toBe(1);
   });
 
   it("lets an admin remove a listing and mark a trusted lender, and keeps loan decisions with the owner", async () => {
